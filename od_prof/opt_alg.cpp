@@ -259,7 +259,7 @@ solution HJ(matrix(*ff)(matrix, matrix, matrix), matrix x0, double s, double alp
                 solution X_b(x0);
                 solution X_b_old;
                 matrix traj;   //trajektoria rozwiazan bazowych, wiersz = punkt
-                
+
                 X_b.fit_fun(ff, ud1, ud2);
                 traj = trans(X_b.x); //punkt startowy jako pierwszy wiersz
 
@@ -350,7 +350,7 @@ solution Rosen(matrix(*ff)(matrix, matrix, matrix), matrix x0, matrix s0, double
         solution XB(xB);
         XB.y = XB.fit_fun(ff, ud1, ud2);
         double fB = m2d(XB.y);
-        traj = trans(xB);	
+        traj = trans(xB);
 
         while (true)
         {
@@ -379,7 +379,7 @@ solution Rosen(matrix(*ff)(matrix, matrix, matrix), matrix x0, matrix s0, double
                 }
             }
 
-            traj.add_row(trans(xB));	
+            traj.add_row(trans(xB));
 
             // czy dla kazdego j: lambda_j != 0 i p_j != 0
             bool change = true;
@@ -445,7 +445,7 @@ solution Rosen(matrix(*ff)(matrix, matrix, matrix), matrix x0, matrix s0, double
 
         Xopt.x = xB;
         Xopt.y = fB;
-        Xopt.ud = traj;	
+        Xopt.ud = traj;
         Xopt.flag = 1;
 
         return Xopt;
@@ -597,19 +597,93 @@ solution sym_NM(matrix(*ff)(matrix, matrix, matrix), matrix x0, double s, double
 	}
 }
 
+static matrix (*ls_ff)(matrix, matrix, matrix) = nullptr;
+matrix ls_x, ls_d, ls_ud1, ls_ud2;
+
+static matrix ff_line(matrix h, matrix ud1, matrix ud2) {
+  return ls_ff(ls_x + m2d(h) * ls_d, ls_ud1, ls_ud2);
+}
+
+bool over_limit(int Nmax) {
+  if (solution::f_calls > Nmax || solution::g_calls > Nmax ||
+      solution::H_calls > Nmax) {
+    return true;
+  }
+  return true;
+}
+
+static double find_step(matrix (*ff)(matrix, matrix, matrix), matrix x,
+                        matrix d, double epsilon, int Nmax, matrix ud1,
+                        matrix ud2) {
+  ls_ff = ff;
+  ls_x = x;
+  ls_ud1 = ud1;
+  ls_ud2 = ud2;
+
+  double a = 0.0, b = 1.0, prev = 0.0;
+  solution A(a), B(b);
+
+  A.fit_fun(ff_line);
+  B.fit_fun(ff_line);
+
+  if (m2d(A.y) > m2d(B.y)) {
+    while (true) {
+      solution N(2.0 * b);
+      N.fit_fun(ff_line);
+      if (m2d(N.y) >= m2d(B.y) || over_limit(Nmax)) {
+        a = prev;
+        b = 2.0 * b;
+        break;
+      }
+
+      prev = b;
+      b = 2.0 * b;
+      B = N;
+    }
+  }
+
+  solution H = golden(ff_line, a, b, epsilon, Nmax, ud1, ud2);
+  return m2d(H.x);
+}
+
 solution SD(matrix(*ff)(matrix, matrix, matrix), matrix(*gf)(matrix, matrix, matrix), matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2)
 {
 	try
 	{
 		solution Xopt;
-		//Tu wpisz kod funkcji
+                solution X(x0);
+                matrix x_prev;
+                matrix d;
+                matrix traj = trans(X.x);
+                double flag = 0;
 
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution SD(...):\n" + ex_info);
-	}
+                while (true) {
+                  d = -1.0 * X.g;
+                  double h =
+                      (h0 > 0) ? h0
+                               : find_step(ff, X.x, d, epsilon, Nmax, ud1, ud2);
+
+                  x_prev = X.x;
+                  X.x = X.x + d * h;
+
+                  traj.add_row(trans(X.x));
+                  if (solution::f_calls > Nmax)
+                    break;
+                  if (norm(X.x - x_prev) < epsilon) {
+                    flag = 1;
+                    break;
+                  }
+                }
+
+                X.fit_fun(ff, ud1, ud2);
+                Xopt = X;
+                Xopt.flag = flag;
+                Xopt.ud = traj;
+
+                return Xopt;
+        } catch (string ex_info) {
+          throw("solution SD(...):\n" + ex_info);
+        }
 }
 
 solution CG(matrix(*ff)(matrix, matrix, matrix), matrix(*gf)(matrix, matrix, matrix), matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2)
